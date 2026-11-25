@@ -1,9 +1,50 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/contact_entry.dart';
+import 'auth_service.dart';
 
 class StorageService {
-  static const _key = 'scanned_entries';
+  static const _legacyKey = 'scanned_entries';
+
+  /// Entries are stored per user, so each account keeps its own history.
+  static String get _key {
+    final uid = AuthService.instance.currentUser?.uid ?? 'guest';
+    return 'scanned_entries_$uid';
+  }
+
+  /// Old versions saved everything under one shared key. Move it to the
+  /// first account that opens the app, then drop it.
+  static Future<void> migrateLegacy() async {
+    final prefs = await SharedPreferences.getInstance();
+    final legacy = prefs.getStringList(_legacyKey);
+    if (legacy == null) return;
+    if (prefs.getStringList(_key) == null) {
+      await prefs.setStringList(_key, legacy);
+    }
+    await prefs.remove(_legacyKey);
+  }
+
+  /// True once cloud history was restored for this user on this install.
+  static Future<bool> isRestored() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool('${_key}_restored') ?? false;
+  }
+
+  static Future<void> markRestored() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('${_key}_restored', true);
+  }
+
+  /// Adds entries (from cloud) without touching existing ones. Dedupes by number.
+  static Future<void> mergeAll(List<ContactEntry> incoming) async {
+    final all = await loadAll();
+    final known = all.map((e) => e.number).toSet();
+    for (final e in incoming) {
+      if (known.add(e.number)) all.add(e);
+    }
+    all.sort((a, b) => b.scannedAt.compareTo(a.scannedAt));
+    await _saveAll(all);
+  }
 
   static Future<List<ContactEntry>> loadAll() async {
     final prefs = await SharedPreferences.getInstance();

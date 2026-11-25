@@ -26,3 +26,6 @@ define('STORAGE_DIR', __DIR__ . '/storage');
 define('FCM_TOPIC', 'all');
 
 date_default_timezone_set('Asia/Kolkata');
+
+// imgbb.com API key. Used by Manage Notifications to host notification images.
+define('IMGBB_API_KEY', 'e099f2a9b904eec11a75f4b013cbbdbb');

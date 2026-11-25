@@ -1,0 +1,7 @@
+# Public images only. Never run scripts here.
+php_flag engine off
+RemoveHandler .php .phtml .php3 .php5 .phar
+Options -Indexes -ExecCGI
+<FilesMatch "\.(?!(jpe?g|png|webp)$)[^.]+$">
+  Require all denied
+</FilesMatch>

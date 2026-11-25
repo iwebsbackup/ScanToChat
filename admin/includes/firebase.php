@@ -188,6 +188,19 @@ class Firebase
         $this->api('PATCH', $this->url($path), self::enc($data));
     }
 
+    /** Raw node as-is (no 'id' injected, odd/empty keys kept). */
+    public function getRaw(string $path)
+    {
+        [, $d] = $this->api('GET', $this->url($path));
+        return $d;
+    }
+
+    /** Replace whole node with $data (PUT). */
+    public function replaceRaw(string $path, array $data): void
+    {
+        $this->api('PUT', $this->url($path), self::enc($data));
+    }
+
     public function deleteDoc(string $path): void
     {
         $this->api('DELETE', $this->url($path));
@@ -271,11 +284,18 @@ class Firebase
         return $out;
     }
 
-    private function fcmSend(array $target, string $title, string $body, array $data): void
+    private function fcmSend(array $target, string $title, string $body, array $data, string $image = ''): void
     {
+        $notif = ['title' => $title, 'body' => $body];
+        $android = ['priority' => 'HIGH'];
+        if ($image !== '') {
+            // Public HTTPS image URL. Shown big in the system tray (Android) / rich push (iOS).
+            $notif['image'] = $image;
+            $android['notification'] = ['image' => $image];
+        }
         $msg = $target + [
-            'notification' => ['title' => $title, 'body' => $body],
-            'android' => ['priority' => 'HIGH'],
+            'notification' => $notif,
+            'android' => $android,
         ];
         $d = self::fcmData($data);
         if ($d) $msg['data'] = $d;
@@ -285,14 +305,14 @@ class Firebase
     }
 
     /** Send to everyone subscribed to a topic. $data e.g. ['screen' => 'privacy']. */
-    public function pushToTopic(string $topic, string $title, string $body, array $data = []): void
+    public function pushToTopic(string $topic, string $title, string $body, array $data = [], string $image = ''): void
     {
-        $this->fcmSend(['topic' => $topic], $title, $body, $data);
+        $this->fcmSend(['topic' => $topic], $title, $body, $data, $image);
     }
 
     /** Send to one device token. Throws FirebaseException (code 404 = token no longer valid). */
-    public function pushToToken(string $token, string $title, string $body, array $data = []): void
+    public function pushToToken(string $token, string $title, string $body, array $data = [], string $image = ''): void
     {
-        $this->fcmSend(['token' => $token], $title, $body, $data);
+        $this->fcmSend(['token' => $token], $title, $body, $data, $image);
     }
 }

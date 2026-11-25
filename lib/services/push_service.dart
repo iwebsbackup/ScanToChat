@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../screens/notifications_screen.dart';
 import '../screens/privacy_policy_screen.dart';
 import 'db.dart';
@@ -29,6 +30,7 @@ class PushService {
   static bool _inited = false;
   static bool _homeReady = false;
   static String? _pendingScreen;
+  static String? _pendingUrl;
   static String? _uid;
   static String? _token;
 
@@ -100,6 +102,7 @@ class PushService {
 
   static void _onTap(RemoteMessage m) {
     _pendingScreen = (m.data['screen'] ?? PushScreens.notifications).toString();
+    _pendingUrl = _cleanUrl(m.data['url']);
     if (_homeReady) _dispatchPending();
     // else: HomeScreen calls homeOpened() → dispatches (e.g. after login/splash).
   }
@@ -107,8 +110,27 @@ class PushService {
   static void _dispatchPending() {
     final s = _pendingScreen;
     if (s == null) return;
+    final u = _pendingUrl;
     _pendingScreen = null;
-    _open(s);
+    _pendingUrl = null;
+    _open(s, url: u);
+  }
+
+  /// Only http(s) links allowed.
+  static String? _cleanUrl(dynamic v) {
+    final u = (v ?? '').toString().trim();
+    if (u.isEmpty) return null;
+    final uri = Uri.tryParse(u);
+    if (uri == null || !(uri.scheme == 'http' || uri.scheme == 'https')) return null;
+    return u;
+  }
+
+  static Future<void> openUrl(String? url) async {
+    final u = _cleanUrl(url);
+    if (u == null) return;
+    try {
+      await launchUrl(Uri.parse(u), mode: LaunchMode.externalApplication);
+    } catch (_) {}
   }
 
   /// App is open: no system banner → show in-app snackbar with OPEN.
@@ -116,6 +138,7 @@ class PushService {
     final n = m.notification;
     if (n == null) return;
     final screen = (m.data['screen'] ?? PushScreens.notifications).toString();
+    final url = _cleanUrl(m.data['url']);
     final ms = rootMessengerKey.currentState;
     if (ms == null) return;
     ms
@@ -134,11 +157,16 @@ class PushService {
               Text(n.body!, maxLines: 2, overflow: TextOverflow.ellipsis),
           ],
         ),
-        action: SnackBarAction(label: 'OPEN', onPressed: () => _open(screen)),
+        action: SnackBarAction(label: 'OPEN', onPressed: () => _open(screen, url: url)),
       ));
   }
 
-  static void _open(String screen) {
+  static void _open(String screen, {String? url}) {
+    // Link given by admin wins over screen.
+    if (url != null) {
+      openUrl(url);
+      return;
+    }
     final nav = rootNavigatorKey.currentState;
     if (nav == null) return;
     nav.popUntil((r) => r.isFirst); // back to Home, then push target
@@ -155,5 +183,6 @@ class PushService {
   }
 
   /// Used by the in-app notification list when a row is tapped.
-  static void openScreen(String? screen) => _open(screen ?? PushScreens.notifications);
+  static void openScreen(String? screen, {String? url}) =>
+      _open(screen ?? PushScreens.notifications, url: url);
 }

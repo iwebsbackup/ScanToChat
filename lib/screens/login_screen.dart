@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/ad_service.dart';
 import '../services/auth_service.dart';
 import '../theme/app_theme.dart';
 import 'register_screen.dart';
@@ -18,6 +19,14 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _obscurePassword = true;
   bool _loading = false;
   bool _googleLoading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) AdService.showAdIfAvailable(context);
+    });
+  }
 
   @override
   void dispose() {

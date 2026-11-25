@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hugeicons/hugeicons.dart';
+import '../services/ad_service.dart';
 import '../services/push_service.dart';
 import '../services/auth_service.dart';
 import '../models/contact_entry.dart';
@@ -13,13 +14,14 @@ import '../services/csv_export_service.dart';
 import '../services/imgbb_service.dart';
 import '../services/phone_extractor.dart';
 import '../services/scan_sync_service.dart';
+import '../services/settings_service.dart';
 import '../services/storage_service.dart';
 import '../services/whatsapp_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_drawer.dart';
 import '../widgets/edit_entry_dialog.dart';
 import '../widgets/entry_tile.dart';
-import '../widgets/live_scanner.dart';
+import 'scan_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -40,10 +42,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _loadEntries();
+    StorageService.migrateLegacy().then((_) => _loadEntries());
+    // Restore old scans from cloud (new device / reinstall / re-login), then refresh.
+    ScanSyncService.restoreFromCloud().then((changed) {
+      if (changed) _loadEntries();
+    });
     final uid = AuthService.instance.currentUser?.uid;
     if (uid != null) PushService.registerUser(uid);
     PushService.homeOpened();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) AdService.showAdIfAvailable(context);
+    });
   }
 
   @override
@@ -123,9 +132,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         }
       }
 
-      // 1) Open WhatsApp first (only when exactly one number was found).
+      // 1) Open WhatsApp first (only when exactly one number was found
+      //    and the user wants it - Settings).
+      final openWa = await SettingsService.openWhatsAppAfterScan();
       Future<bool>? opening;
-      if (newEntries.length == 1) {
+      if (openWa && newEntries.length == 1) {
         opening = WhatsAppService.openChat(newEntries.first.number);
       }
 
@@ -161,6 +172,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
       if (opening != null) {
         await opening;
+      } else if (!openWa) {
+        _showMessage(newEntries.length == 1
+            ? 'Contact saved'
+            : '${newEntries.length} contacts saved');
       } else {
         _showMessage('${newEntries.length} numbers found. Tap an entry to open WhatsApp.');
       }
@@ -186,24 +201,62 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _showViewDialog(ContactEntry entry) {
-    showDialog(
+    final hasName = entry.name != null && entry.name!.isNotEmpty;
+    final hasEmail = entry.email != null && entry.email!.isNotEmpty;
+    showModalBottomSheet<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Contact Details'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (entry.name != null) Text('Name: ${entry.name}'),
-            Text('Number: ${entry.display}'),
-            if (entry.email != null) Text('Email: ${entry.email}'),
-            const SizedBox(height: 6),
-            Text('Scanned: ${formatEntryTime(entry.scannedAt)}'),
-          ],
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Contact details',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 12),
+              _DetailRow(
+                  icon: Icons.phone_rounded, label: 'Number', value: entry.display),
+              if (hasName)
+                _DetailRow(
+                    icon: Icons.person_rounded, label: 'Name', value: entry.name!),
+              if (hasEmail)
+                _DetailRow(
+                    icon: Icons.mail_rounded, label: 'Email', value: entry.email!),
+              _DetailRow(
+                  icon: Icons.schedule_rounded,
+                  label: 'Scanned',
+                  value: formatEntryTime(entry.scannedAt)),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _handleEdit(entry);
+                      },
+                      icon: const Icon(Icons.edit_outlined, size: 20),
+                      label: const Text('Edit'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        WhatsAppService.openChat(entry.number);
+                      },
+                      icon: const Icon(Icons.chat_rounded, size: 20),
+                      label: const Text('WhatsApp'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
-        ],
       ),
     );
   }
@@ -239,13 +292,36 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Delete Entry?'),
-        content: Text('${entry.display} will be permanently deleted.'),
+        icon: Container(
+          width: 52,
+          height: 52,
+          decoration: const BoxDecoration(
+              color: AppColors.redSoft, shape: BoxShape.circle),
+          child: const Icon(Icons.delete_outline_rounded,
+              color: AppColors.red, size: 26),
+        ),
+        title: const Text('Delete entry?', textAlign: TextAlign.center),
+        content: Text('${entry.display} will be permanently deleted.',
+            textAlign: TextAlign.center),
+        actionsAlignment: MainAxisAlignment.center,
+        actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete', style: TextStyle(color: AppColors.red)),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: const Text('Cancel'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FilledButton(
+                  onPressed: () => Navigator.pop(context, true),
+                  child: const Text('Delete'),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -316,8 +392,27 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _showMessage('History cleared');
   }
 
+  /// Scanner opens ONLY from the Scan Now button.
+  Future<void> _openScanner() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ScanScreen(onDetected: _onDetected, canCapture: _canCapture),
+      ),
+    );
+    _loadEntries();
+  }
+
+  bool _isToday(DateTime d) {
+    final n = DateTime.now();
+    return d.year == n.year && d.month == n.month && d.day == n.day;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final total = _entries.length;
+    final today = _entries.where((e) => _isToday(e.scannedAt)).length;
+    final saved = _entries.where((e) => e.savedToPhone).length;
     const iconColor = AppColors.black;
     return Scaffold(
       appBar: AppBar(
@@ -384,48 +479,213 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ],
       ),
       drawer: AppDrawer(
-        totalScanned: _entries.length,
         onClearHistory: _clearHistory,
         onExportCsv: _exportCsv,
       ),
-      body: Column(
-        children: [
-          // Live scanner, always running in the middle
-          Expanded(
-            flex: 5,
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: LiveScanner(onDetected: _onDetected, canCapture: _canCapture),
+      body: RefreshIndicator(
+        color: AppColors.red,
+        onRefresh: _loadEntries,
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            SliverToBoxAdapter(
+              child: _HeroCard(
+                total: total,
+                today: today,
+                saved: saved,
+                onScan: _openScanner,
+              ),
             ),
+            if (_entries.isEmpty)
+              const SliverFillRemaining(
+                hasScrollBody: false,
+                child: _EmptyState(),
+              )
+            else ...[
+              SliverToBoxAdapter(child: _SectionHeader(text: 'Recent scans', count: total)),
+              SliverList.builder(
+                itemCount: _entries.length,
+                itemBuilder: (context, i) {
+                  final entry = _entries[i];
+                  final tile = EntryTile(
+                    entry: entry,
+                    onTap: () => WhatsAppService.openChat(entry.number),
+                    onAction: (action) => _handleAction(entry, action),
+                  );
+                  return i < 8
+                      ? _FadeSlideIn(key: ValueKey(entry.id), index: i, child: tile)
+                      : KeyedSubtree(key: ValueKey(entry.id), child: tile);
+                },
+              ),
+              const SliverToBoxAdapter(child: SizedBox(height: 28)),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HeroCard extends StatelessWidget {
+  final int total;
+  final int today;
+  final int saved;
+  final VoidCallback onScan;
+  const _HeroCard({
+    required this.total,
+    required this.today,
+    required this.saved,
+    required this.onScan,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      child: Container(
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFF2E2929), AppColors.black],
           ),
-          const Divider(height: 1),
-          // Scanned history below
-          Expanded(
-            flex: 4,
-            child: _entries.isEmpty
-                ? const Center(
-                    child: Text('No contacts scanned yet',
-                        style: TextStyle(color: Colors.grey)),
-                  )
-                : ListView(
-                    padding: const EdgeInsets.only(top: 4, bottom: 16),
-                    children: [
-                      const _SectionHeader(
-                        text: 'Successfully Scanned',
-                        icon: Icons.check_circle,
-                        color: AppColors.red,
+          borderRadius: BorderRadius.circular(24),
+          boxShadow: const [
+            BoxShadow(color: Color(0x331D1B1B), blurRadius: 24, offset: Offset(0, 10)),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(24),
+          child: Stack(
+            children: [
+              Positioned(
+                right: -44,
+                top: -44,
+                child: Container(
+                  width: 160,
+                  height: 160,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: AppColors.red.withValues(alpha: 0.20),
+                  ),
+                ),
+              ),
+              Positioned(
+                right: 40,
+                bottom: -56,
+                child: Container(
+                  width: 110,
+                  height: 110,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: AppColors.red.withValues(alpha: 0.10),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Total contacts',
+                      style: TextStyle(
+                        color: Colors.white70,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w500,
                       ),
-                      ..._entries.map(
-                        (entry) => EntryTile(
-                          entry: entry,
-                          onTap: () => WhatsAppService.openChat(entry.number),
-                          onAction: (action) => _handleAction(entry, action),
+                    ),
+                    const SizedBox(height: 4),
+                    TweenAnimationBuilder<double>(
+                      tween: Tween(begin: 0, end: total.toDouble()),
+                      duration: const Duration(milliseconds: 700),
+                      curve: Curves.easeOutCubic,
+                      builder: (_, v, __) => Text(
+                        '${v.round()}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 44,
+                          height: 1.1,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -1,
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        _MiniStat(label: 'Today', value: '$today', icon: Icons.today_rounded),
+                        const SizedBox(width: 10),
+                        _MiniStat(
+                            label: 'Saved to phone',
+                            value: '$saved',
+                            icon: Icons.download_done_rounded),
+                      ],
+                    ),
+                    const SizedBox(height: 18),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: onScan,
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size.fromHeight(54),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16)),
+                        ),
+                        icon: const Icon(Icons.qr_code_scanner_rounded, size: 24),
+                        label: const Text('Scan Now',
+                            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MiniStat extends StatelessWidget {
+  final String label;
+  final String value;
+  final IconData icon;
+  const _MiniStat({required this.label, required this.value, required this.icon});
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, size: 20, color: AppColors.red),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(value,
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800)),
+                  Text(label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white60, fontSize: 11.5)),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -433,22 +693,125 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
 class _SectionHeader extends StatelessWidget {
   final String text;
-  final IconData icon;
-  final Color color;
-
-  const _SectionHeader({required this.text, required this.icon, required this.color});
+  final int count;
+  const _SectionHeader({required this.text, required this.count});
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
       child: Row(
         children: [
-          Icon(icon, color: color, size: 18),
-          const SizedBox(width: 6),
-          Text(text, style: TextStyle(fontWeight: FontWeight.w700, color: color)),
+          Text(text,
+              style: const TextStyle(
+                  fontSize: 17, fontWeight: FontWeight.w800, letterSpacing: -0.2)),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
+            decoration: BoxDecoration(
+              color: AppColors.redSoft,
+              borderRadius: BorderRadius.circular(99),
+            ),
+            child: Text('$count',
+                style: const TextStyle(
+                    color: AppColors.red, fontSize: 12.5, fontWeight: FontWeight.w700)),
+          ),
         ],
       ),
+    );
+  }
+}
+
+class _EmptyState extends StatelessWidget {
+  const _EmptyState();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(32, 24, 32, 48),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            width: 96,
+            height: 96,
+            decoration: const BoxDecoration(
+                color: AppColors.redSoft, shape: BoxShape.circle),
+            child: const Icon(Icons.qr_code_scanner_rounded,
+                size: 44, color: AppColors.red),
+          ),
+          const SizedBox(height: 20),
+          const Text('No scans yet',
+              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 6),
+          const Text(
+            'Tap Scan Now and point the camera at a visiting card. Your contacts will show up here.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: AppColors.muted, height: 1.4),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DetailRow extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String value;
+  const _DetailRow({required this.icon, required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: AppColors.redSoft,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(icon, size: 20, color: AppColors.red),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label,
+                    style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+                const SizedBox(height: 1),
+                Text(value,
+                    style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Soft fade + slide-up for the first few list items.
+class _FadeSlideIn extends StatelessWidget {
+  final int index;
+  final Widget child;
+  const _FadeSlideIn({super.key, required this.index, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: Duration(milliseconds: 320 + index * 55),
+      curve: Curves.easeOutCubic,
+      builder: (_, v, c) => Opacity(
+        opacity: v,
+        child: Transform.translate(offset: Offset(0, (1 - v) * 18), child: c),
+      ),
+      child: child,
     );
   }
 }

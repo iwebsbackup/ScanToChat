@@ -8,6 +8,7 @@ $nav = [
         'users'         => ['users.php',         'Users',         'bi-people-fill'],
         'scans'         => ['scans.php',         'Scans',         'bi-qr-code-scan'],
         'notifications' => ['notifications.php', 'Notifications', 'bi-bell-fill'],
+        'ads'           => ['ads.php',           'Manage Ads',    'bi-badge-ad-fill'],
         'updates'       => ['updates.php',       'App Updates',   'bi-cloud-arrow-down-fill'],
     ],
 ];
@@ -25,7 +26,7 @@ $initial = mb_strtoupper(mb_substr($adminName !== '' ? $adminName : 'A', 0, 1));
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
-  <link href="assets/admin.css?v=2" rel="stylesheet">
+  <link href="assets/admin.css?v=3" rel="stylesheet">
 </head>
 <body>
 

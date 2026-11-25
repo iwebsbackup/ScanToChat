@@ -69,13 +69,18 @@ class _NoteTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final screen = (m['screen'] ?? '').toString();
-    final opensOther = screen == PushScreens.privacy;
+    final url = (m['url'] ?? '').toString().trim();
+    final imageUrl = (m['imageUrl'] ?? '').toString().trim();
+    final hasUrl = url.isNotEmpty;
+    final opensOther = hasUrl || screen == PushScreens.privacy;
     return Material(
       color: Colors.white,
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
-        onTap: opensOther ? () => PushService.openScreen(screen) : null,
+        onTap: opensOther
+            ? () => PushService.openScreen(screen, url: hasUrl ? url : null)
+            : null,
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Row(
@@ -108,6 +113,34 @@ class _NoteTile extends StatelessWidget {
                       (m['body'] ?? '').toString(),
                       style: const TextStyle(color: Colors.black87, height: 1.35),
                     ),
+                    if (imageUrl.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image.network(
+                          imageUrl,
+                          width: double.infinity,
+                          fit: BoxFit.cover,
+                          loadingBuilder: (c, child, p) => p == null
+                              ? child
+                              : const SizedBox(
+                                  height: 120,
+                                  child: Center(
+                                      child: CircularProgressIndicator(strokeWidth: 2))),
+                          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                        ),
+                      ),
+                    ],
+                    if (hasUrl) ...[
+                      const SizedBox(height: 8),
+                      Text(url,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: AppColors.red,
+                              fontSize: 12.5,
+                              decoration: TextDecoration.underline)),
+                    ],
                     const SizedBox(height: 8),
                     Text(
                       fmtDate(m['createdAt']),

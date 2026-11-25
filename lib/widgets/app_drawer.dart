@@ -1,20 +1,18 @@
-import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
 import '../screens/about_screen.dart';
+import '../screens/my_account_screen.dart';
 import '../screens/notifications_screen.dart';
 import '../screens/privacy_policy_screen.dart';
+import '../screens/settings_screen.dart';
 import '../services/auth_service.dart';
-import '../services/db.dart';
 import '../theme/app_theme.dart';
 
 class AppDrawer extends StatelessWidget {
-  final int totalScanned;
   final VoidCallback onClearHistory;
   final VoidCallback onExportCsv;
 
   const AppDrawer({
     super.key,
-    required this.totalScanned,
     required this.onClearHistory,
     required this.onExportCsv,
   });
@@ -31,19 +29,34 @@ class AppDrawer extends StatelessWidget {
       builder: (ctx) => AlertDialog(
         title: Text(title),
         content: Text(message),
+        actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel', style: TextStyle(color: Colors.black54)),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(action),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Cancel'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: Text(action),
+                ),
+              ),
+            ],
           ),
         ],
       ),
     );
     if (ok == true) onYes();
+  }
+
+  void _go(BuildContext context, Widget screen) {
+    Navigator.pop(context);
+    Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
   }
 
   @override
@@ -57,88 +70,55 @@ class AppDrawer extends StatelessWidget {
     return Drawer(
       child: Column(
         children: [
-          // ── Header ──
+          // ── Header: avatar + email only ──
           Container(
             width: double.infinity,
-            color: AppColors.black,
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF2E2929), AppColors.black],
+              ),
+            ),
             child: SafeArea(
               bottom: false,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                padding: const EdgeInsets.fromLTRB(20, 22, 20, 22),
+                child: Row(
                   children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: 64,
-                          height: 64,
-                          padding: const EdgeInsets.all(2.5),
-                          decoration: const BoxDecoration(
-                              color: AppColors.red, shape: BoxShape.circle),
-                          child: CircleAvatar(
-                            backgroundColor: Colors.white,
-                            backgroundImage:
-                                (photo != null && photo.isNotEmpty) ? NetworkImage(photo) : null,
-                            child: (photo == null || photo.isEmpty)
-                                ? Text(
-                                    initial.isEmpty ? '?' : initial[0].toUpperCase(),
-                                    style: const TextStyle(
-                                        fontSize: 26,
-                                        fontWeight: FontWeight.bold,
-                                        color: AppColors.black),
-                                  )
-                                : null,
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                name.isNotEmpty ? name : 'Scan2Chat',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                    Container(
+                      width: 56,
+                      height: 56,
+                      padding: const EdgeInsets.all(2.5),
+                      decoration: const BoxDecoration(
+                          color: AppColors.red, shape: BoxShape.circle),
+                      child: CircleAvatar(
+                        backgroundColor: Colors.white,
+                        backgroundImage:
+                            (photo != null && photo.isNotEmpty) ? NetworkImage(photo) : null,
+                        child: (photo == null || photo.isEmpty)
+                            ? Text(
+                                initial.isEmpty ? '?' : initial[0].toUpperCase(),
                                 style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.bold),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                email,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(color: Colors.white70, fontSize: 12.5),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.black),
+                              )
+                            : null,
+                      ),
                     ),
-                    const SizedBox(height: 20),
-                    Row(
-                      children: [
-                        _Stat(label: 'Contacts', value: '$totalScanned'),
-                        if (user != null) ...[
-                          Container(
-                            width: 1,
-                            height: 30,
-                            margin: const EdgeInsets.symmetric(horizontal: 18),
-                            color: Colors.white24,
-                          ),
-                          StreamBuilder<DatabaseEvent>(
-                            stream: Db.ref('users/${user.uid}/scanCount').onValue,
-                            builder: (_, snap) {
-                              final v = snap.data?.snapshot.value;
-                              return _Stat(
-                                  label: 'Total scans',
-                                  value: '${v is num ? v.toInt() : 0}');
-                            },
-                          ),
-                        ],
-                      ],
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Text(
+                        email.isNotEmpty ? email : 'Scan2Chat',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -152,21 +132,15 @@ class AppDrawer extends StatelessWidget {
             child: ListView(
               padding: const EdgeInsets.symmetric(vertical: 10),
               children: [
-                _item(context, Icons.notifications_outlined, 'Notifications', () {
-                  Navigator.pop(context);
-                  Navigator.push(context,
-                      MaterialPageRoute(builder: (_) => const NotificationsScreen()));
-                }),
-                _item(context, Icons.privacy_tip_outlined, 'Privacy Policy', () {
-                  Navigator.pop(context);
-                  Navigator.push(context,
-                      MaterialPageRoute(builder: (_) => const PrivacyPolicyScreen()));
-                }),
-                _item(context, Icons.file_download_outlined, 'Export contacts (CSV)', () {
+                _item(context, Icons.person_outline_rounded, 'My Account',
+                    () => _go(context, const MyAccountScreen())),
+                _item(context, Icons.notifications_outlined, 'Notifications',
+                    () => _go(context, const NotificationsScreen())),
+                _item(context, Icons.file_download_outlined, 'Export Contacts', () {
                   Navigator.pop(context);
                   onExportCsv();
                 }),
-                _item(context, Icons.delete_outline, 'Clear history', () {
+                _item(context, Icons.delete_outline_rounded, 'Clear History', () {
                   Navigator.pop(context);
                   _confirm(
                     context,
@@ -176,11 +150,12 @@ class AppDrawer extends StatelessWidget {
                     onYes: onClearHistory,
                   );
                 }),
-                _item(context, Icons.info_outline, 'About', () {
-                  Navigator.pop(context);
-                  Navigator.push(context,
-                      MaterialPageRoute(builder: (_) => const AboutScreen()));
-                }),
+                _item(context, Icons.info_outline_rounded, 'About Us',
+                    () => _go(context, const AboutScreen())),
+                _item(context, Icons.privacy_tip_outlined, 'Privacy Policy',
+                    () => _go(context, const PrivacyPolicyScreen())),
+                _item(context, Icons.settings_outlined, 'Settings',
+                    () => _go(context, const SettingsScreen())),
               ],
             ),
           ),
@@ -189,21 +164,24 @@ class AppDrawer extends StatelessWidget {
           const Divider(height: 1),
           SafeArea(
             top: false,
-            child: ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 22),
-              leading: const Icon(Icons.logout, color: AppColors.red),
-              title: const Text('Logout',
-                  style: TextStyle(color: AppColors.red, fontWeight: FontWeight.w600)),
-              onTap: () {
-                Navigator.pop(context);
-                _confirm(
-                  context,
-                  title: 'Logout?',
-                  message: 'You will need to sign in again.',
-                  action: 'Logout',
-                  onYes: () => AuthService.instance.signOut(),
-                );
-              },
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+              child: ListTile(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                leading: const Icon(Icons.logout_rounded, color: AppColors.red),
+                title: const Text('Logout',
+                    style: TextStyle(color: AppColors.red, fontWeight: FontWeight.w700)),
+                onTap: () {
+                  Navigator.pop(context);
+                  _confirm(
+                    context,
+                    title: 'Logout?',
+                    message: 'You will need to sign in again.',
+                    action: 'Logout',
+                    onYes: () => AuthService.instance.signOut(),
+                  );
+                },
+              ),
             ),
           ),
         ],
@@ -226,39 +204,9 @@ class AppDrawer extends StatelessWidget {
             fontWeight: FontWeight.w500,
           ),
         ),
-        trailing: const Icon(Icons.chevron_right, color: Colors.black26, size: 20),
+        trailing: const Icon(Icons.chevron_right_rounded, color: Colors.black26, size: 20),
         onTap: onTap,
       ),
-    );
-  }
-}
-
-class _Stat extends StatelessWidget {
-  final String label;
-  final String value;
-  const _Stat({required this.label, required this.value});
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          value,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 22,
-            fontWeight: FontWeight.w700,
-            height: 1.1,
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          label,
-          style: const TextStyle(color: Colors.white60, fontSize: 12),
-        ),
-      ],
     );
   }
 }

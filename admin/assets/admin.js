@@ -2,6 +2,50 @@
 (function () {
   'use strict';
 
+  // ───────── Top progress bar ─────────
+  var tbEl = document.createElement('div'); tbEl.id = 'topbar';
+  var tbIn = document.createElement('i'); tbEl.appendChild(tbIn);
+  document.body.appendChild(tbEl);
+  var tbTimer = null, tbVal = 0;
+  var topbar = window.topbar = {
+    set: function (p) { tbVal = Math.max(0, Math.min(100, p)); tbEl.classList.add('on'); tbIn.style.width = tbVal + '%'; },
+    start: function () {
+      clearInterval(tbTimer); topbar.set(8);
+      tbTimer = setInterval(function () { topbar.set(tbVal + (92 - tbVal) * 0.08); }, 250); // trickle
+    },
+    done: function () {
+      clearInterval(tbTimer); topbar.set(100);
+      setTimeout(function () { tbEl.classList.remove('on'); setTimeout(function () { tbIn.style.width = '0'; }, 300); }, 200);
+    }
+  };
+  window.addEventListener('pageshow', function () { topbar.done(); }); // back button / bfcache
+
+  // Same-tab link navigation → progress
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest && e.target.closest('a[href]');
+    if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    if (a.target === '_blank' || a.hasAttribute('download') || a.hasAttribute('data-bs-toggle') || a.hasAttribute('data-confirm-link')) return;
+    var h = a.getAttribute('href') || '';
+    if (!h || h.charAt(0) === '#' || /^(javascript:|mailto:|tel:)/i.test(h)) return;
+    if (a.origin && a.origin !== location.origin) return;
+    topbar.start();
+  });
+
+  // Lock submit button (anti double-click) + spinner
+  function lockForm(f, label) {
+    var btn = f.querySelector('button[type=submit]:not([data-nolock]), button:not([type]):not([data-nolock])');
+    if (!btn || btn.disabled) return null;
+    btn.dataset.t = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span><span class="btn-pct">' + (label || 'Please wait…') + '</span>';
+    return btn;
+  }
+  function unlockForm(btn) {
+    if (!btn) return;
+    btn.disabled = false;
+    if (btn.dataset.t) btn.innerHTML = btn.dataset.t;
+  }
+
   // ───────── Sidebar (mobile drawer) ─────────
   var body = document.body;
   var toggle = document.getElementById('sbToggle');
@@ -85,7 +129,7 @@
       ask({
         text: f.dataset.confirm, title: f.dataset.confirmTitle, ok: f.dataset.confirmOk,
         icon: f.dataset.confirmIcon, btn: f.dataset.confirmBtn
-      }, function () { f.dataset.confirmed = '1'; f.submit(); });
+      }, function () { f.dataset.confirmed = '1'; lockForm(f, 'Deleting…'); topbar.start(); f.submit(); });
     });
 
     // <a data-confirm-link="Text">
@@ -94,7 +138,7 @@
       if (!a) return;
       e.preventDefault();
       ask({ text: a.dataset.confirmLink, title: 'Confirm', ok: a.dataset.confirmOk, icon: a.dataset.confirmIcon, btn: 'btn-danger' },
-          function () { window.location.href = a.href; });
+          function () { topbar.start(); window.location.href = a.href; });
     });
   }
 
@@ -108,13 +152,50 @@
     });
   });
 
-  // ───────── Disable submit buttons after submit (anti double-click) ─────────
+  // ───────── Submit: progress bar + lock. data-progress → XHR with upload % ─────────
+  function sendWithProgress(f) {
+    var btn = lockForm(f, 'Sending…');
+    var xhr = new XMLHttpRequest();
+    var hasFile = Array.prototype.some.call(f.querySelectorAll('input[type=file]'), function (i) { return i.files && i.files.length; });
+    topbar.set(hasFile ? 3 : 30);
+
+    // NOTE: form has <input name="action">, so f.action is that input, not the URL. Use getAttribute.
+    xhr.open((f.getAttribute('method') || 'POST').toUpperCase(), f.getAttribute('action') || location.href);
+    xhr.upload.onprogress = function (ev) {
+      if (!ev.lengthComputable) return;
+      var pct = Math.round(ev.loaded / ev.total * 100);
+      topbar.set(Math.min(95, pct * 0.95));
+      var el = btn && btn.querySelector('.btn-pct');
+      if (el) el.textContent = pct < 100 ? (hasFile ? 'Uploading ' + pct + '%' : 'Sending…') : 'Processing…';
+    };
+    xhr.onload = function () {
+      if (xhr.status >= 400) {
+        topbar.done(); unlockForm(btn);
+        window.snack('danger', xhr.status === 400
+          ? 'Request rejected. Session expired or file bigger than server upload limit. Refresh and try again.'
+          : 'Server error (HTTP ' + xhr.status + ').');
+        return;
+      }
+      topbar.set(100);
+      // Server redirected after POST → flash message waits in session; load final page to show snackbar.
+      if (xhr.responseURL && xhr.responseURL !== location.href) location.href = xhr.responseURL; else location.reload();
+    };
+    xhr.onerror = xhr.ontimeout = function () {
+      topbar.done(); unlockForm(btn);
+      window.snack('danger', 'Network error. Check connection and try again.');
+    };
+    xhr.send(new FormData(f));
+  }
+
   document.addEventListener('submit', function (e) {
-    if (e.defaultPrevented) return;
-    var btn = e.target.querySelector && e.target.querySelector('button[type=submit]:not([data-nolock]), button:not([type])');
-    if (btn && e.target.dataset.lock !== undefined) {
-      setTimeout(function () { btn.disabled = true; btn.dataset.t = btn.innerHTML;
-        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Please wait…'; }, 0);
+    var f = e.target;
+    if (e.defaultPrevented || !f.matches || f.hasAttribute('data-nolock')) return;
+    if (f.matches('form[data-progress]') && (f.getAttribute('method') || '').toLowerCase() === 'post') {
+      e.preventDefault();
+      sendWithProgress(f);
+      return;
     }
+    topbar.start();
+    setTimeout(function () { lockForm(f); }, 0); // after browser collected form data
   });
 })();
