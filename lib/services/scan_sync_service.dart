@@ -1,5 +1,6 @@
 import 'package:firebase_database/firebase_database.dart';
 import 'auth_service.dart';
+import 'app_log.dart';
 import 'card_parser.dart';
 import 'db.dart';
 import 'storage_service.dart';
@@ -51,13 +52,18 @@ class ScanSyncService {
     final uid = AuthService.instance.currentUser?.uid;
     if (uid == null) return false;
     await StorageService.migrateLegacy();
-    if (await StorageService.isRestored()) return false;
+    // Skip only if already restored AND local list not empty.
+    // (flag can survive reinstall via Android auto-backup while entries are gone)
+    if (await StorageService.isRestored() &&
+        (await StorageService.loadAll()).isNotEmpty) {
+      return false;
+    }
     try {
+      // No orderByChild/limit: avoids missing .indexOn problems. Sorted below.
       final snap = await Db.ref('users/$uid/scans')
-          .orderByChild('scannedAt')
-          .limitToLast(1000)
           .get()
-          .timeout(const Duration(seconds: 15));
+          .timeout(const Duration(seconds: 20));
+      AppLog.d('restoreFromCloud: exists=${snap.exists} type=${snap.value.runtimeType}');
       final out = <ContactEntry>[];
       final v = snap.value;
       if (v is Map) {
@@ -89,7 +95,8 @@ class ScanSyncService {
       await StorageService.mergeAll(out);
       await StorageService.markRestored(); // only after successful fetch
       return out.isNotEmpty;
-    } catch (_) {
+    } catch (e, st) {
+      AppLog.d('restoreFromCloud FAILED ${e.runtimeType}: $e\n$st');
       return false; // offline: retry next app open
     }
   }

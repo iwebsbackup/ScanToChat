@@ -14,8 +14,7 @@ class AdDialog extends StatefulWidget {
 }
 
 class _AdDialogState extends State<AdDialog> with SingleTickerProviderStateMixin {
-  static const int _totalSeconds = 10;
-  int _secondsLeft = _totalSeconds;
+  late int _secondsLeft;
   Timer? _timer;
   late final AnimationController _animCtrl;
   late final Animation<double> _scaleAnim;
@@ -34,6 +33,12 @@ class _AdDialogState extends State<AdDialog> with SingleTickerProviderStateMixin
       curve: Curves.elasticOut,
     );
 
+    _secondsLeft = widget.ad.skipSeconds;
+    if (_secondsLeft <= 0) {
+      _secondsLeft = 0;
+      _animCtrl.forward();
+      return;
+    }
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) return;
       if (_secondsLeft > 1) {
@@ -71,261 +76,179 @@ class _AdDialogState extends State<AdDialog> with SingleTickerProviderStateMixin
     final ad = widget.ad;
     final hasImage = ad.imageUrl.isNotEmpty;
     final hasLink = ad.redirectUrl.isNotEmpty;
+    final top = MediaQuery.of(context).padding.top;
+    final bottom = MediaQuery.of(context).padding.bottom;
 
     return PopScope(
       canPop: _canClose,
-      child: Dialog(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 380),
-            child: Stack(
-              clipBehavior: Clip.none,
+      child: Dialog.fullscreen(
+        backgroundColor: Colors.white,
+        child: Stack(
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // ── Main Card ──
-                Container(
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(24),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x33000000),
-                        blurRadius: 30,
-                        offset: Offset(0, 10),
-                      ),
-                    ],
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        // Ad Image Banner
-                        if (hasImage)
-                          GestureDetector(
-                            onTap: hasLink ? _handleRedirect : null,
-                            child: SizedBox(
-                              height: 200,
-                              width: double.infinity,
-                              child: Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  Image.network(
-                                    ad.imageUrl,
-                                    fit: BoxFit.cover,
-                                    loadingBuilder: (context, child, progress) {
-                                      if (progress == null) return child;
-                                      return Container(
-                                        color: Colors.grey.shade100,
-                                        child: const Center(
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                            color: AppColors.red,
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                    errorBuilder: (_, _, _) => Container(
-                                      color: Colors.grey.shade200,
-                                      child: const Center(
-                                        child: Icon(
-                                          Icons.broken_image_outlined,
-                                          size: 48,
-                                          color: Colors.grey,
-                                        ),
-                                      ),
-                                    ),
+                // ── Image: takes all free space ──
+                Expanded(
+                  child: GestureDetector(
+                    onTap: hasLink ? _handleRedirect : null,
+                    child: hasImage
+                        ? Image.network(
+                            ad.imageUrl,
+                            fit: BoxFit.cover,
+                            loadingBuilder: (context, child, progress) {
+                              if (progress == null) return child;
+                              return Container(
+                                color: Colors.grey.shade100,
+                                child: const Center(
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: AppColors.red,
                                   ),
-                                  // Subtle sponsored badge
-                                  Positioned(
-                                    top: 12,
-                                    left: 12,
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 3,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: Colors.black.withValues(alpha: 0.5),
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: const Text(
-                                        'AD',
-                                        style: TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.bold,
-                                          letterSpacing: 0.5,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                                ),
+                              );
+                            },
+                            errorBuilder: (_, _, _) => Container(
+                              color: Colors.grey.shade200,
+                              child: const Center(
+                                child: Icon(
+                                  Icons.broken_image_outlined,
+                                  size: 48,
+                                  color: Colors.grey,
+                                ),
                               ),
                             ),
+                          )
+                        : Container(color: AppColors.black),
+                  ),
+                ),
+
+                // ── Title, description, button ──
+                Padding(
+                  padding: EdgeInsets.fromLTRB(22, 20, 22, 20 + bottom),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (ad.title.isNotEmpty)
+                        Text(
+                          ad.title,
+                          style: const TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.black,
+                            height: 1.25,
                           ),
-
-                        // Title, Description & Action
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (!hasImage)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 3,
-                                  ),
-                                  margin: const EdgeInsets.only(bottom: 10),
-                                  decoration: BoxDecoration(
-                                    color: Colors.grey.shade200,
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: const Text(
-                                    'SPONSORED',
-                                    style: TextStyle(
-                                      color: Colors.black54,
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.bold,
-                                      letterSpacing: 0.5,
-                                    ),
-                                  ),
-                                ),
-
-                              if (ad.title.isNotEmpty)
-                                Text(
-                                  ad.title,
-                                  style: const TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.black,
-                                    height: 1.25,
-                                  ),
-                                ),
-
-                              if (ad.description.isNotEmpty) ...[
-                                const SizedBox(height: 8),
-                                Text(
-                                  ad.description,
-                                  style: const TextStyle(
-                                    fontSize: 14,
-                                    color: Colors.black87,
-                                    height: 1.4,
-                                  ),
-                                ),
-                              ],
-
-                              if (hasLink) ...[
-                                const SizedBox(height: 18),
-                                SizedBox(
-                                  width: double.infinity,
-                                  height: 48,
-                                  child: FilledButton.icon(
-                                    style: FilledButton.styleFrom(
-                                      backgroundColor: AppColors.red,
-                                      foregroundColor: Colors.white,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(14),
-                                      ),
-                                    ),
-                                    onPressed: _handleRedirect,
-                                    icon: const Icon(Icons.open_in_new, size: 18),
-                                    label: const Text(
-                                      'Learn More',
-                                      style: TextStyle(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ],
+                        ),
+                      if (ad.description.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          ad.description,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            color: Colors.black87,
+                            height: 1.4,
                           ),
                         ),
                       ],
-                    ),
-                  ),
-                ),
-
-                // ── Close (Cut) Button / Timer Capsule at Top Right ──
-                Positioned(
-                  top: -14,
-                  right: -14,
-                  child: _canClose
-                      ? ScaleTransition(
-                          scale: _scaleAnim,
-                          child: Material(
-                            color: AppColors.black,
-                            shape: const CircleBorder(),
-                            elevation: 6,
-                            child: InkWell(
-                              onTap: () => Navigator.of(context).pop(),
-                              customBorder: const CircleBorder(),
-                              child: Container(
-                                width: 36,
-                                height: 36,
-                                decoration: const BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  border: Border.fromBorderSide(
-                                    BorderSide(color: Colors.white, width: 2),
-                                  ),
-                                ),
-                                child: const Icon(
-                                  Icons.close,
-                                  color: Colors.white,
-                                  size: 20,
-                                ),
+                      if (hasLink) ...[
+                        const SizedBox(height: 20),
+                        SizedBox(
+                          height: 52,
+                          child: FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppColors.red,
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            onPressed: _handleRedirect,
+                            icon: const Icon(Icons.open_in_new, size: 18),
+                            label: const Text(
+                              'Learn More',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),
-                        )
-                      : Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.black.withValues(alpha: 0.85),
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: Colors.white24, width: 1),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Colors.black26,
-                                blurRadius: 8,
-                                offset: Offset(0, 2),
-                              ),
-                            ],
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(
-                                Icons.timer_outlined,
-                                color: Colors.white70,
-                                size: 13,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                '${_secondsLeft}s',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ],
-                          ),
                         ),
+                      ],
+                    ],
+                  ),
                 ),
               ],
             ),
-          ),
+
+            // ── AD badge, top-left ──
+            Positioned(
+              top: top + 14,
+              left: 16,
+              child: Container(
+                height: 24,
+                padding: const EdgeInsets.symmetric(horizontal: 9),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.55),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: const Text(
+                  'AD',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+              ),
+            ),
+
+            // ── Countdown / Close: same 36px circle, same spot ──
+            Positioned(
+              top: top + 8,
+              right: 16,
+              child: SizedBox(
+                width: 36,
+                height: 36,
+                child: _canClose
+                    ? ScaleTransition(
+                        scale: _scaleAnim,
+                        child: Material(
+                          color: Colors.black.withValues(alpha: 0.65),
+                          shape: const CircleBorder(
+                            side: BorderSide(color: Colors.white, width: 1.5),
+                          ),
+                          child: InkWell(
+                            onTap: () => Navigator.of(context).pop(),
+                            customBorder: const CircleBorder(),
+                            child: const Center(
+                              child: Icon(Icons.close,
+                                  color: Colors.white, size: 20),
+                            ),
+                          ),
+                        ),
+                      )
+                    : Container(
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.65),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white54, width: 1.5),
+                        ),
+                        child: Text(
+                          '$_secondsLeft',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+              ),
+            ),
+          ],
         ),
       ),
     );

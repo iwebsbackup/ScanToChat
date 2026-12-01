@@ -57,6 +57,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $existingImg = trim(isset($_POST['existing_image_url']) ? $_POST['existing_image_url'] : '');
         $customImg   = trim(isset($_POST['custom_image_url']) ? $_POST['custom_image_url'] : '');
         $enabled     = !empty($_POST['enabled']);
+        $skipSeconds = isset($_POST['skip_seconds']) ? (int)$_POST['skip_seconds'] : 5;
+        if ($skipSeconds < 0) $skipSeconds = 0;
+        if ($skipSeconds > 60) $skipSeconds = 60;
 
         if ($title === '') {
             flash('danger', 'Ad Title is required.');
@@ -100,6 +103,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'description'  => $description,
             'imageUrl'     => $finalImgUrl,
             'redirectUrl'  => $urlClean,
+            'skipSeconds'  => $skipSeconds,
             'enabled'      => $enabled,
             'updatedAt'    => $now,
         ];
@@ -199,6 +203,7 @@ $adTitle     = (string)(isset($activeAd['title']) ? $activeAd['title'] : '');
 $adDesc      = (string)(isset($activeAd['description']) ? $activeAd['description'] : '');
 $adImg       = (string)(isset($activeAd['imageUrl']) ? $activeAd['imageUrl'] : '');
 $adUrl       = (string)(isset($activeAd['redirectUrl']) ? $activeAd['redirectUrl'] : '');
+$adSkip      = isset($activeAd['skipSeconds']) ? (int)$activeAd['skipSeconds'] : 5;
 $adUpdatedAt = isset($activeAd['updatedAt']) ? fmt_date((int)($activeAd['updatedAt'] / 1000)) : '—';
 
 // Load recent ads history
@@ -282,10 +287,10 @@ require __DIR__ . '/includes/header.php';
                 <i class="bi <?= $isAdEnabled ? 'bi-check-circle-fill text-success' : 'bi-dash-circle text-muted' ?> me-1"></i>
                 Display Ad on App Launch
               </div>
-              <small class="text-muted">When enabled, anyone opening the app will see this ad for 10s.</small>
+              <small class="text-muted">When enabled, anyone opening the app will see this ad (close button after the skip time below).</small>
             </div>
             <div class="form-check form-switch fs-4 mb-0">
-              <input class="form-check-input" type="checkbox" name="enabled" id="adEnabledSwitch" value="1" <?= $isAdEnabled ? 'checked' : '' ?>>
+              <input class="form-check-input" type="checkbox" name="enabled" id="adEnabledSwitch" value="1" <?= ($isAdEnabled || empty($activeAd)) ? 'checked' : '' ?>>
             </div>
           </div>
 
@@ -316,6 +321,17 @@ require __DIR__ . '/includes/header.php';
                      value="<?= e($adUrl) ?>">
             </div>
             <div class="form-text">Optional link. Tapping the ad image or action button in the app opens this URL.</div>
+          </div>
+
+          <!-- Skip Time -->
+          <div class="mb-3">
+            <label class="form-label">Time to Skip <small class="text-muted">(seconds before close button appears)</small></label>
+            <div class="input-icon">
+              <i class="bi bi-hourglass-split"></i>
+              <input type="number" name="skip_seconds" id="inputSkip" class="form-control"
+                     min="0" max="60" step="1" value="<?= (int)$adSkip ?>">
+            </div>
+            <div class="form-text">e.g. 2, 3, 10. Use 0 to show the close button immediately. Max 60.</div>
           </div>
 
           <!-- Image Selection (Upload or URL) -->
@@ -486,6 +502,7 @@ require __DIR__ . '/includes/header.php';
         $hDesc  = isset($h['description']) ? $h['description'] : '';
         $hImg   = isset($h['imageUrl']) ? $h['imageUrl'] : '';
         $hUrl   = isset($h['redirectUrl']) ? $h['redirectUrl'] : '';
+        $hSkip  = isset($h['skipSeconds']) ? (int)$h['skipSeconds'] : 5;
         $hDate  = isset($h['updatedAt']) ? fmt_date((int)($h['updatedAt'] / 1000)) : '—';
       ?>
       <li class="list-group-item d-flex align-items-center justify-content-between py-3 px-4 gap-3">
@@ -501,7 +518,7 @@ require __DIR__ . '/includes/header.php';
             <div class="fw-semibold text-truncate"><?= e($hTitle) ?></div>
             <div class="text-muted small text-truncate"><?= e($hDesc) ?></div>
             <div class="small text-muted mt-1">
-              <i class="bi bi-clock me-1"></i><?= e($hDate) ?>
+              <i class="bi bi-clock me-1"></i><?= e($hDate) ?> &bull; <i class="bi bi-hourglass-split"></i> <?= $hSkip ?>s
               <?php if ($hUrl !== ''): ?>
                 &bull; <a href="<?= e($hUrl) ?>" target="_blank" class="text-decoration-none text-muted"><i class="bi bi-link-45deg"></i>Link</a>
               <?php endif; ?>

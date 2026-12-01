@@ -3,6 +3,7 @@ class AppAd {
   final String description;
   final String imageUrl;
   final String redirectUrl;
+  final int skipSeconds;
   final bool enabled;
 
   const AppAd({
@@ -10,6 +11,7 @@ class AppAd {
     required this.description,
     required this.imageUrl,
     required this.redirectUrl,
+    this.skipSeconds = 5,
     required this.enabled,
   });
 
@@ -19,8 +21,14 @@ class AppAd {
       description: (map['description'] ?? '').toString().trim(),
       imageUrl: (map['imageUrl'] ?? '').toString().trim(),
       redirectUrl: (map['redirectUrl'] ?? '').toString().trim(),
+      skipSeconds: _toSkip(map['skipSeconds']),
       enabled: map['enabled'] == true,
     );
+  }
+
+  static int _toSkip(dynamic v) {
+    final n = v is num ? v.toInt() : int.tryParse('${v ?? ''}') ?? 5;
+    return n.clamp(0, 60);
   }
 
   bool get isValid => enabled && (title.isNotEmpty || imageUrl.isNotEmpty);

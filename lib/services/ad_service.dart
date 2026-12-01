@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/app_ad.dart';
 import '../widgets/ad_dialog.dart';
+import 'app_log.dart';
 import 'db.dart';
 
 class AdService {
@@ -12,14 +13,21 @@ class AdService {
   static Future<void> showAdIfAvailable(BuildContext context) async {
     if (_shownThisSession) return;
     try {
-      final snap = await Db.ref('popup_ad').get();
+      AppLog.d('ad: fetching popup_ad');
+      final snap = await Db.ref('popup_ad')
+          .get()
+          .timeout(const Duration(seconds: 12));
+      AppLog.d('ad: exists=${snap.exists} value=${snap.value}');
       if (!snap.exists || snap.value == null) return;
 
       final val = snap.value;
       if (val is! Map) return;
 
       final ad = AppAd.fromMap(val);
-      if (!ad.isValid) return;
+      if (!ad.isValid) {
+        AppLog.d('ad: not valid (enabled=${ad.enabled})');
+        return;
+      }
 
       _shownThisSession = true;
       if (!context.mounted) return;
@@ -31,7 +39,7 @@ class AdService {
         builder: (_) => AdDialog(ad: ad),
       );
     } catch (e) {
-      debugPrint('AdService error: $e');
+      AppLog.d('ad: ERROR ${e.runtimeType}: $e');
     }
   }
 
